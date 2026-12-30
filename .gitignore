@@ -1,0 +1,10 @@
+.venv/
+.idea/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.env
+Flight/
+Untitled.ipynb
+requirment.txt
+*.zip
