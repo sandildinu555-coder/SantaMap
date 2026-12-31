@@ -16,12 +16,30 @@ def distances(rows):
     return matrix
 
 
-def selected_countries(chosen):
-    return [0, *chosen, 0] if chosen else [0]
+def selecting_rout(matrix, countries):
 
+    if len(countries) == 0:
+        rout = all_countries(matrix)
 
+# Countries is a 1D list, I have to convert it to 2D distance matrix in order to put into nearest naibour algorithm
+    else:
+        indices = [0] + countries
+        new_matrix = []
+
+        for i in indices:
+            row = []
+
+            for j in indices:
+                row.append(matrix[i, j])
+
+            new_matrix.append(row)
+
+        new_matrix = np.array(new_matrix)
+        rout = all_countries(new_matrix)
+    return rout
+
+"""Uses the Greedy Nearest Neighbor algorithm to generate a short route by visiting the nearest unvisited country at each step, starting and ending at the North Pole."""
 def all_countries(matrix):
-    """Greedy nearest neighbor. A short route, with no optimality guarantee."""
     route = [0]
     visited = {0}
     for _ in range(len(matrix) - 1):
