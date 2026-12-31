@@ -53,13 +53,44 @@ class FlightTests(unittest.TestCase):
         f.handle("select")
         f.query = "sri"
         assert f.ids["LKA"] in f.matches()
-        for code in ("IND", "LKA", "PAK", "CHN"):
-            f.handle(("add", f.ids[code]))
-        f.handle(("up", 1))
-        assert [f.rows[i][0] for i in f.route[1:-1]] == ["LKA", "IND", "PAK", "CHN"]
-        f.draw(0, 0)
+        self.assertEqual(f.route, [0])
         f.handle("run")
-        for i in range(300):
-            f.draw(0.05, i * 0.05)
-        assert f.state == "Home"
-        print("Passed both modes")
+        self.assertTrue(f.panel)
+        selected = [f.ids[code] for code in ("IND", "LKA", "PAK", "CHN", "USA")]
+        for country in selected:
+            f.handle(("add", country))
+        f.handle(("add", selected[0]))
+        self.assertEqual(len(f.chosen), 5)
+        self.assertCountEqual(f.route[1:-1], selected)
+        self.assertEqual(f.route[0], 0)
+        self.assertEqual(f.route[-1], 0)
+        for k, start in enumerate(f.route[:-2]):
+            self.assertEqual(f.matrix[start, f.route[k+1]],
+                             min(f.matrix[start, j] for j in f.route[k+1:-1]))
+        self.assertEqual(f.route, f.delivery_route(f.matrix, selected[::-1]))
+        f.draw(0, 0)
+        first = f.route[1]
+        self.assertIn(("del", first), [action for _, action in f.buttons])
+        f.handle(("del", first))
+        self.assertNotIn(first, f.route)
+        self.assertNotIn(first, f.chosen)
+        f.handle("run")
+        for _ in range(5):
+            f.draw(10, 0)
+        self.assertEqual(f.state, "Home")
+        self.assertAlmostEqual(f.km, sum(f.matrix[i,j] for i,j in zip(f.route,f.route[1:])))
+        f.handle("clear")
+        self.assertEqual(f.route, [0])
+        f.handle("all")
+        self.assertEqual(len(f.route), 197)
+
+    def test_local_indices(self):
+        positions = np.array([0, 1, 20, 2, 3, 7, 5, 4, 10])
+        matrix = np.abs(positions[:, None] - positions)
+        self.assertEqual(f.delivery_route(matrix, [2, 8, 5]), [0, 5, 8, 2, 0])
+        self.assertEqual(f.delivery_route(matrix, [8]), [0, 8, 0])
+        self.assertEqual(f.delivery_route(matrix, []), [0])
+
+    def test_tie_break(self):
+        matrix = np.ones((5,5)) - np.eye(5)
+        self.assertEqual(f.delivery_route(matrix, [4, 2]), [0, 2, 4, 0])
