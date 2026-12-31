@@ -1,7 +1,7 @@
 import math
 import pygame as pg
 from .database import ROOT, load
-from .routes import all_countries, selected_countries
+from .routes import selecting_rout
 
 navy, cream, gold, red, green = "#092f3b", "#fff8e6", "#ffcc65", "#c7353f", "#146755"
 
@@ -13,7 +13,7 @@ def asset(file, size):
 
 def initialize(data=ROOT / "data"):
     global rows, ids, matrix, source, points, countries, window, canvas, clock, fonts
-    global world, right, left, speeds, speed, manual, panel, chosen, query, scroll, rank_scroll, buttons, trail
+    global world, right, left, speeds, speed, select_mode, panel, chosen, query, scroll, route_scroll, buttons, trail
     rows, ids, matrix, source = load(data)
     pins = {
         c: (float(x) * 1200 / 1774, 65 + float(y) * 600 / 887)
@@ -35,11 +35,11 @@ def initialize(data=ROOT / "data"):
     left = pg.transform.flip(right, True, False)
     speeds = [0.5, 1, 2, 4, 8]
     speed = 1
-    manual = False
+    select_mode = False
     panel = False
     chosen = []
     query = ""
-    scroll = rank_scroll = 0
+    scroll = route_scroll = 0
     buttons = []
     trail = pg.Surface((1200, 600), pg.SRCALPHA)
 
@@ -69,9 +69,23 @@ def button(action, label, x, y, w, h, color=green, size=24):
     buttons.append((box, action))
 
 
+def delivery_route(matrix, selection=None):
+    """Return original matrix IDs. None means all countries, [] means no stops."""
+    if selection is None:
+        return selecting_rout(matrix, [])
+    if not selection:
+        return [0]
+
+    # A stable order makes equal distances independent of click order.
+    countries = sorted(selection)
+    indices = [0] + countries
+    local_route = selecting_rout(matrix, countries)
+    return [indices[i] for i in local_route]
+
+
 def reset():
     global route, leg, elapsed, km, state
-    route = selected_countries(chosen) if manual else all_countries(matrix)
+    route = delivery_route(matrix, chosen if select_mode else None)
     leg, elapsed, km, state = 0, 0, 0, "Ready"
     trail.fill((0, 0, 0, 0))
 
@@ -122,8 +136,8 @@ def map_view(dt, now):
     for i in route[1 : leg + 1]:
         pg.draw.circle(canvas, cream, points[i], 5)
         pg.draw.circle(canvas, green, points[i], 3)
-    if state == "Ready" and manual:
-        for k, i in enumerate(chosen, 1):
+    if state == "Ready" and select_mode:
+        for k, i in enumerate(route[1:-1], 1):
             pg.draw.circle(canvas, red, points[i], 11)
             text(k, *points[i], 18, cream, True)
     x, y = round(pos.x), round(pos.y)
@@ -187,9 +201,9 @@ def search_key(event):
 
 def menu():
     pg.draw.rect(canvas, navy, (784, 72, 406, 580), border_radius=18)
-    button("all", "All countries", 800, 90, 177, 40, green if manual else red)
-    button("select", "Select countries", 986, 90, 188, 40, red if manual else green)
-    if not manual:
+    button("all", "All countries", 800, 90, 177, 40, green if select_mode else red)
+    button("select", "Select countries", 986, 90, 188, 40, red if select_mode else green)
+    if not select_mode:
         text("North Pole  /  195 deliveries", 805, 177, 28, gold)
         text("Each stop is the closest unvisited country.", 805, 213, 21)
         for j, i in enumerate(route[:7]):
@@ -243,25 +257,16 @@ def menu():
                     green if scroll + VISIBLE < len(results) else "#476674",
                     21,
                 )
-        text(f"Delivery order   /   {len(chosen)}", 805, 401, 24, gold)
+        text(f"Nearest first   /   {len(chosen)} stops", 805, 401, 24, gold)
         button("clear", "Clear", 1107, 388, 65, 26, red, 18)
-        for j, i in enumerate(chosen[rank_scroll : rank_scroll + 5]):
-            k = rank_scroll + j
+        stops = route[1:-1]
+        if not stops:
+            text("Add a country to plan your route", 987, 482, 24, cream, True)
+        for j, i in enumerate(stops[route_scroll : route_scroll + 5]):
+            k = route_scroll + j
             y = 422 + 33 * j
-            text(f"{k+1}.  {rows[i][1]}", 808, y + 14, 21, width=222)
-            for m, (act, label) in enumerate(
-                [("up", "Up"), ("down", "Down"), ("del", "X")]
-            ):
-                button(
-                    (act, k),
-                    label,
-                    1030 + 49 * m,
-                    y,
-                    46,
-                    28,
-                    green if m < 2 else red,
-                    18,
-                )
+            text(f"{k+1}.  {rows[i][1]}", 808, y + 14, 21, width=275)
+            button(("del", i), "Remove", 1090, y, 83, 28, red, 18)
         text("Scroll each list with the mouse wheel", 807, 594, 18)
     button("done", "Done", 800, 609, 374, 33)
 
@@ -283,7 +288,7 @@ def start_music():
 
 
 def handle(action):
-    global panel, manual, query, scroll, rank_scroll, state, speed
+    global panel, select_mode, query, scroll, route_scroll, state, speed
     global music_status
     if action in ("prev", "next"):
         move_results(1 if action == "next" else -1)
@@ -316,7 +321,7 @@ def handle(action):
     elif action == "reset":
         reset()
     elif action == "run":
-        if manual and not chosen:
+        if select_mode and not chosen:
             panel = True
             return
         panel = False
@@ -325,29 +330,25 @@ def handle(action):
         state = "Paused" if state == "Flying" else "Flying"
     else:
         if action in ("select", "all"):
-            manual = action == "select"
+            select_mode = action == "select"
             query = ""
             scroll = 0
         elif action == "clear":
             chosen.clear()
-            rank_scroll = 0
+            route_scroll = 0
         else:
             cmd, k = action
             if cmd == "add":
                 if k in chosen:
                     return
                 chosen.append(k)
-                rank_scroll = max(0, len(chosen) - 5)
+                route_scroll = 0
                 query = ""
                 scroll = 0
-            elif cmd == "del":
-                chosen.pop(k)
-                rank_scroll = min(rank_scroll, max(0, len(chosen) - 5))
-            else:
-                other = k + (-1 if cmd == "up" else 1)
-                if 0 <= other < len(chosen):
-                    chosen[k], chosen[other] = chosen[other], chosen[k]
-                    rank_scroll = max(other - 4, min(rank_scroll, other))
+            elif cmd == "del" and k in chosen:
+                # The visible order differs from the order of clicks.
+                chosen.remove(k)
+                route_scroll = min(route_scroll, max(0, len(chosen) - 5))
         reset()
 
 
@@ -396,7 +397,7 @@ def draw(dt, now):
 
 
 def game_loop():
-    global query, scroll, rank_scroll, panel
+    global query, scroll, route_scroll, panel
     reset()
     pg.key.start_text_input()
     while True:
@@ -420,7 +421,7 @@ def game_loop():
                     handle("music")
                 if event.key == pg.K_ESCAPE:
                     panel = False
-                if panel and manual:
+                if panel and select_mode:
                     if not has_text or event.key in (
                         pg.K_BACKSPACE,
                         pg.K_RETURN,
@@ -431,13 +432,13 @@ def game_loop():
                         search_key(event)
                 elif event.key == pg.K_SPACE and not panel:
                     handle("run")
-            if event.type == pg.TEXTINPUT and panel and manual:
+            if event.type == pg.TEXTINPUT and panel and select_mode:
                 type_name(event.text)
-            if event.type == pg.MOUSEWHEEL and panel and manual:
+            if event.type == pg.MOUSEWHEEL and panel and select_mode:
                 if (pg.mouse.get_pos()[1] - oy) / scale < 390:
                     move_results(-event.y)
                 else:
-                    rank_scroll = max(0, min(rank_scroll - event.y, len(chosen) - 5))
+                    route_scroll = max(0, min(route_scroll - event.y, len(chosen) - 5))
             if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
                 point = ((event.pos[0] - ox) / scale, (event.pos[1] - oy) / scale)
                 for rect, action in reversed(buttons):
